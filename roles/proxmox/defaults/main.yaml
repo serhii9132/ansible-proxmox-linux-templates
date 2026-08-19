@@ -11,3 +11,5 @@ proxmox_ci_ssh_pub_key: ""
 
 proxmox_vm_network:
   net0: virtio,bridge=vmbr0
+
+proxmox_name_storage: local

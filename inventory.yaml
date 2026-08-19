@@ -2,6 +2,4 @@ all:
   children:
     target:
       hosts:
-        pve-internal:
-        pve-us:
-        pve-dev:
+        pve:
