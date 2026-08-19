@@ -7,17 +7,6 @@
       }}
   when: proxmox_target | lower != 'all'
 
-- name: Fail if any requested template is missing
-  ansible.builtin.fail:
-    msg: "The following requested templates were not found: {{ __missing_templates | join(', ') }}"
-  vars:
-    __req_templates: "{{ proxmox_target.split(',') | map('trim') | list }}"
-    __found_templates: "{{ __proxmox_cloudinit_images | map(attribute='name') | list }}"
-    __missing_templates: "{{ __req_templates | difference(__found_templates) }}"
-  when:
-    - proxmox_target | lower != 'all'
-    - __missing_templates | length > 0
-
 - name: Install proxmoxer
   ansible.builtin.apt:
     name: python3-proxmoxer
@@ -35,7 +24,7 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Download cloud-init images to Proxmox storage
+- name: Download cloud-init images to /tmp
   ansible.builtin.get_url:
     url: "{{ item.image_url }}/{{ item.image_name }}"
     dest: "{{ __proxmox_downloads_dir }}/{{ item.image_name }}"
@@ -45,10 +34,19 @@
     label: "{{ item.name }}"
   tags: download
 
+- name: Fetch storage details using pvesh
+  ansible.builtin.command: "pvesh get /storage/{{ proxmox_name_storage }} --output-format json"
+  register: __proxmox_pvesh_output
+  changed_when: false
+
+- name: Parse JSON output
+  ansible.builtin.set_fact:
+    __proxmox_storage_data: "{{ __proxmox_pvesh_output.stdout | from_json }}"
+
 - name: Apply Cloud-Init configs from templates
   ansible.builtin.template:
     src: "{{ item }}.j2"
-    dest: "/var/lib/vz/snippets/{{ item }}"
+    dest: "{{ __proxmox_storage_data.path }}/snippets/{{ item }}"
     mode: '0644'
   loop: "{{ __proxmox_cloudinit_images | map(attribute='cloudinit_config') | unique | list }}"
 
@@ -71,7 +69,7 @@
     bootdisk: "{{ __proxmox_disk_slot }}"
     boot: "order={{ __proxmox_disk_slot }}"
     ide: "{{ __proxmox_vm_ci_drive }}"
-    cicustom: "user={{ __proxmox_name_storage }}:snippets/{{ item.cloudinit_config }}"
+    cicustom: "user={{ proxmox_name_storage }}:snippets/{{ item.cloudinit_config }}"
   loop: "{{ __proxmox_cloudinit_images }}"
   loop_control:
     label: "{{ item.name }}"
@@ -82,7 +80,7 @@
     cmd: >
       qm importdisk {{ item.vmid }}
       {{ __proxmox_downloads_dir }}/{{ item.item.image_name }}
-      {{ __proxmox_name_storage }}
+      {{ proxmox_name_storage }}
       --format {{ __proxmox_disk_format }}
   args:
     executable: /bin/bash
@@ -92,7 +90,7 @@
 
 - name: Attach the disk to the VM
   ansible.builtin.shell:
-    cmd: qm set {{ item.vmid }} --scsi0 {{ __proxmox_name_storage }}:{{ item.vmid }}/vm-{{ item.vmid }}-disk-0.{{ __proxmox_disk_format }}
+    cmd: qm set {{ item.vmid }} --scsi0 {{ proxmox_name_storage }}:{{ item.vmid }}/vm-{{ item.vmid }}-disk-0.{{ __proxmox_disk_format }}
   args:
     executable: /bin/bash
   register: __proxmox_attach_disk
@@ -101,7 +99,7 @@
 
 - name: Resize disk
   ansible.builtin.shell:
-    cmd: qemu-img resize -f qcow2 /var/lib/vz/images/{{ item.vmid }}/vm-{{ item.vmid }}-disk-0.qcow2 {{ __proxmox_disk_size }}
+    cmd: qemu-img resize -f qcow2 {{ __proxmox_storage_data.path }}/images/{{ item.vmid }}/vm-{{ item.vmid }}-disk-0.qcow2 {{ __proxmox_disk_size }}
   args:
     executable: /bin/bash
   changed_when: true
