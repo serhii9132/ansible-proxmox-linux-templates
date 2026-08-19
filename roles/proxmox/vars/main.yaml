@@ -15,6 +15,10 @@ __proxmox_cloudinit_images:
     image_url: https://cloud-images.ubuntu.com/noble/current
     image_name: noble-server-cloudimg-amd64.img
     cloudinit_config: ubuntu.yaml
+  - name: ubuntu-26.04
+    image_url: https://cloud-images.ubuntu.com/resolute/current/
+    image_name: resolute-server-cloudimg-amd64.img
+    cloudinit_config: ubuntu.yaml
   - name: almalinux-8
     image_url: https://repo.almalinux.org/almalinux/8/cloud/x86_64/images
     image_name: AlmaLinux-8-GenericCloud-latest.x86_64.qcow2
@@ -28,9 +32,7 @@ __proxmox_cloudinit_images:
     image_name: AlmaLinux-10-GenericCloud-latest.x86_64.qcow2
     cloudinit_config: almalinux.yaml
 
-__proxmox_downloads_dir: /var/tmp
-
-__proxmox_name_storage: local
+__proxmox_downloads_dir: /tmp
 
 __proxmox_vm_agent: "1"
 __proxmox_vm_memory: 4096
@@ -40,10 +42,10 @@ __proxmox_vm_os_type: l26
 __proxmox_vm_serial:
   serial0: socket
 __proxmox_vm_ci_drive:
-  ide2: "{{ __proxmox_name_storage }}:cloudinit,format=qcow2"
+  ide2: "{{ proxmox_name_storage }}:cloudinit,format=qcow2"
 
 __proxmox_scsihw_model: virtio-scsi-single
 
 __proxmox_disk_format: qcow2
-__proxmox_disk_size: +100G
+__proxmox_disk_size: +50G
 __proxmox_disk_slot: scsi0
