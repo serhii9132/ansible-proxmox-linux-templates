@@ -1,6 +1,6 @@
 # ansible-proxmox-templates
 
-#### This playbook automates the mass deployment and configuration of Proxmox VE templates
+#### This playbook automates the mass deployment and configuration of Proxmox VE templates. This configuration is available for deployment only on hosts with the Directory storage type.
 
 Supported images:
 ```sh
@@ -8,6 +8,7 @@ Supported images:
 - Debian 13
 - Ubuntu 22.04
 - Ubuntu 24.04
+- Ubuntu 26.04
 - AlmaLinux 8.10
 - AlmaLinux 9.7
 - AlmaLinux 10.1
@@ -18,8 +19,9 @@ Supported images:
 - Package qemu-guest-agent has been pre-installed
 - Template parameters: 
     - CPU: 2 cores
+    - CPU type: host
     - RAM: 4 GB
-    - Disk: ${base_size_of_cloudinit_image} + 100 Gb 
+    - Disk: ${base_size_of_cloudinit_image} + 50 Gb 
 
 ### Playbook variables
 
@@ -87,15 +89,19 @@ Supported images:
     <td>dict</td>
     <td>net0: virtio,bridge=vmbr0</td>
   </tr>
+  <tr>
+    <td>proxmox_name_storage</td>
+    <td>Name storage</td>
+    <td>str</td>
+    <td>local</td>
+  </tr>
 </tbody>
 </table>
 
 ### Usage
 Examples for playbook execution:
 ```sh
-bash bootstrap.sh -l -pve-dev
-bash bootstrap.sh -e "proxmox_target=debian-12" -l pve-dev
-bash bootstrap.sh -e "proxmox_target=debian-12,debian-13,ubuntu-24.04" -l pve-dev
+bash bootstrap.sh
 ```
 
 ### License
