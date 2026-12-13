@@ -1,108 +1,43 @@
 # ansible-proxmox-templates
 
-#### This playbook automates the mass deployment and configuration of Proxmox VE templates. This configuration is available for deployment only on hosts with the Directory storage type.
+Automates deployment and configuration of Proxmox VE Cloud-Init templates over SSH (`qm` / `pvesh`). Supports **Directory** storage type only.
 
-Supported images:
+## Supported Images
+
+- Debian 12, 13
+- Ubuntu 22.04, 24.04, 26.04
+- AlmaLinux 8.10, 9.7, 10.1
+
+## Notes
+
+- Root SSH login via keys enabled
+- `qemu-guest-agent` pre-installed
+- Template specs: 2 vCPU (`host`), 4 GB RAM, disk resized via `proxmox_disk_size`
+
+## Variables
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `proxmox_target` | `str` | `"all"` | `all` or comma-separated template names to deploy |
+| `proxmox_ci_hash_root_pass` | `str` | `""` | SHA-512 hashed root password for Cloud-Init |
+| `proxmox_ci_ssh_pub_key` | `str` | `""` | Public SSH key for root via Cloud-Init |
+| `proxmox_vm_network` | `str` | `"virtio,bridge=vmbr0"` | Network interface parameters passed to `--net0` |
+| `proxmox_name_storage` | `str` | `"local"` | Proxmox storage ID |
+| `proxmox_disk_size` | `str` | `"+50G"` | Disk resize value |
+
+## Usage
+
 ```sh
-- Debian 12
-- Debian 13
-- Ubuntu 22.04
-- Ubuntu 24.04
-- Ubuntu 26.04
-- AlmaLinux 8.10
-- AlmaLinux 9.7
-- AlmaLinux 10.1
+# Deploy all templates
+ansible-playbook -i inventory.yml playbook.yml --ask-vault-pass
+
+# Deploy specific template(s)
+ansible-playbook -i inventory.yml playbook.yml -e proxmox_target=debian-12 --ask-vault-pass
+
+# or run 
+bootstrap.sh
 ```
 
-### Notes
-- Allowed root login via SSH keys
-- Package qemu-guest-agent has been pre-installed
-- Template parameters: 
-    - CPU: 2 cores
-    - CPU type: host
-    - RAM: 4 GB
-    - Disk: ${base_size_of_cloudinit_image} + 50 Gb 
+## License
 
-### Playbook variables
-
-<table>
-<thead>
-  <tr>
-    <th>Name</th>
-    <th>Comment</th>
-    <th>Type</th>
-    <th>Default value</th>
-  </tr>
-</thead>
-<tbody>
-  <tr>
-    <td>proxmox_target</td>
-    <td>Comma-separated names of the templates to be deployed</td>
-    <td>str</td>
-    <td>all</td>
-  </tr>
-  <tr>
-    <td>proxmox_api_host</td>
-    <td>Specify the target host of the Proxmox VE cluster</td>
-    <td>str</td>
-    <td>''</td>
-  </tr>
-  <tr>
-    <td>proxmox_api_user</td>
-    <td>Specify the user to authenticate with</td>
-    <td>str</td>
-    <td>''</td>
-  </tr>
-  <tr>
-    <td>proxmox_api_token_id</td>
-    <td>Specify the token ID</td>
-    <td>str</td>
-    <td>''</td>
-  </tr>
-  <tr>
-    <td>proxmox_api_token_secret</td>
-    <td>Specify the token secret</td>
-    <td>str</td>
-    <td>''</td>
-  </tr>
-  <tr>
-    <td>proxmox_node</td>
-    <td>Proxmox VE node on which to operate</td>
-    <td>str</td>
-    <td>''</td>
-  </tr>
-   <tr>
-    <td>proxmox_ci_hash_root_pass</td>
-    <td>Hashed password for the root user</td>
-    <td>str</td>
-    <td>''</td>
-  </tr>
-   <tr>
-    <td>proxmox_ci_ssh_pub_key</td>
-    <td>SSH key to assign to the root user</td>
-    <td>str</td>
-    <td>''</td>
-  </tr>
-  <tr>
-    <td>proxmox_vm_network</td>
-    <td>The network interface parameters for the VM</td>
-    <td>dict</td>
-    <td>net0: virtio,bridge=vmbr0</td>
-  </tr>
-  <tr>
-    <td>proxmox_name_storage</td>
-    <td>Name storage</td>
-    <td>str</td>
-    <td>local</td>
-  </tr>
-</tbody>
-</table>
-
-### Usage
-Examples for playbook execution:
-```sh
-bash bootstrap.sh
-```
-
-### License
 MIT
