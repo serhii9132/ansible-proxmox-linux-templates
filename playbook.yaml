@@ -2,5 +2,6 @@
 - name: Prepare Proxmox template with Cloud-Init
   hosts: all
   gather_facts: false
+  become: true
   roles:
     - proxmox

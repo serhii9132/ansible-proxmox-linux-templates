@@ -65,4 +65,4 @@ echo "[+] Selected targets: $TARGETS"
 echo "[+] Starting automated deployment..."
 echo ""
 
-ansible-playbook -vv playbook.yaml -e "proxmox_target='$TARGETS'" "$@"
+ansible-playbook -vv playbook.yaml --ask-vault-pass -e "proxmox_target='$TARGETS'" "$@"
