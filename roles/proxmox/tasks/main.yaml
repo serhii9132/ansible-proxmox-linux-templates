@@ -3,43 +3,62 @@
   ansible.builtin.set_fact:
     __proxmox_cloudinit_images: >-
       {{
-        __proxmox_cloudinit_images | selectattr('name', 'in', proxmox_target.split(',') | map('trim') | list)
+        __proxmox_cloudinit_images
+        | selectattr('name', 'in', proxmox_target.split(',') | map('trim') | list)
+        | list
       }}
   when: proxmox_target | lower != 'all'
+  tags: always
 
-- name: Install proxmoxer
-  ansible.builtin.apt:
-    name: python3-proxmoxer
-    state: present
+- name: Get existing VMs on node
+  ansible.builtin.shell:
+    cmd: pvesh get "/nodes/$(hostname -s)/qemu" --output-format json
+    executable: /bin/bash
+  register: __proxmox_existing_vms_raw
+  changed_when: false
 
-- name: Remove existsing templates
-  community.general.proxmox_kvm:
-    api_host: "{{ proxmox_api_host }}"
-    api_user: "{{ proxmox_api_user }}"
-    api_token_id: "{{ proxmox_api_token_id }}"
-    api_token_secret: "{{ proxmox_api_token_secret }}"
-    name: "{{ item.name }}-tmp"
-    state: absent
-  loop: "{{ __proxmox_cloudinit_images }}"
+- name: Build target template names
+  ansible.builtin.set_fact:
+    __proxmox_target_names: >-
+      {{
+        __proxmox_cloudinit_images
+        | map(attribute='name')
+        | map('regex_replace', '$', '-tmp')
+        | list
+      }}
+    __proxmox_existing_vms: "{{ __proxmox_existing_vms_raw.stdout | from_json }}"
+
+- name: Remove existing templates
+  ansible.builtin.command:
+    cmd: "qm destroy {{ item.vmid }} --purge"
+  loop: >-
+    {{
+      __proxmox_existing_vms
+      | selectattr('name', 'defined')
+      | selectattr('name', 'in', __proxmox_target_names)
+      | list
+    }}
   loop_control:
-    label: "{{ item.name }}"
+    label: "{{ item.name }} ({{ item.vmid }})"
+  changed_when: true
 
-- name: Download cloud-init images to /tmp
+- name: Download cloud-init images
   ansible.builtin.get_url:
     url: "{{ item.image_url }}/{{ item.image_name }}"
     dest: "{{ __proxmox_downloads_dir }}/{{ item.image_name }}"
-    mode: '0644'
+    mode: "0644"
   loop: "{{ __proxmox_cloudinit_images }}"
   loop_control:
     label: "{{ item.name }}"
   tags: download
 
 - name: Fetch storage details using pvesh
-  ansible.builtin.command: "pvesh get /storage/{{ proxmox_name_storage }} --output-format json"
+  ansible.builtin.command:
+    cmd: "pvesh get /storage/{{ proxmox_name_storage }} --output-format json"
   register: __proxmox_pvesh_output
   changed_when: false
 
-- name: Parse JSON output
+- name: Parse storage JSON output
   ansible.builtin.set_fact:
     __proxmox_storage_data: "{{ __proxmox_pvesh_output.stdout | from_json }}"
 
@@ -47,89 +66,74 @@
   ansible.builtin.template:
     src: "{{ item }}.j2"
     dest: "{{ __proxmox_storage_data.path }}/snippets/{{ item }}"
-    mode: '0644'
+    mode: "0644"
   loop: "{{ __proxmox_cloudinit_images | map(attribute='cloudinit_config') | unique | list }}"
 
-- name: Create virtual machine
-  community.proxmox.proxmox_kvm:
-    api_host: "{{ proxmox_api_host }}"
-    api_user: "{{ proxmox_api_user }}"
-    api_token_id: "{{ proxmox_api_token_id }}"
-    api_token_secret: "{{ proxmox_api_token_secret }}"
-    node: "{{ proxmox_node }}"
-    name: "{{ item.name }}-tmp"
-    memory: "{{ __proxmox_vm_memory }}"
-    cpu: "{{ __proxmox_vm_cpu_type }}"
-    cores: "{{ __proxmox_vm_cpu_cores }}"
-    ostype: "{{ __proxmox_vm_os_type }}"
-    net: "{{ proxmox_vm_network }}"
-    serial: "{{ __proxmox_vm_serial }}"
-    agent: "{{ __proxmox_vm_agent }}"
-    scsihw: "{{ __proxmox_scsihw_model }}"
-    bootdisk: "{{ __proxmox_disk_slot }}"
-    boot: "order={{ __proxmox_disk_slot }}"
-    ide: "{{ __proxmox_vm_ci_drive }}"
-    cicustom: "user={{ proxmox_name_storage }}:snippets/{{ item.cloudinit_config }}"
+- name: Create virtual machines
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      vmid=$(pvesh get /cluster/nextid)
+      qm create "$vmid" \
+        --name {{ item.name }}-tmp \
+        --memory {{ __proxmox_vm_memory }} \
+        --cpu {{ __proxmox_vm_cpu_type }} \
+        --cores {{ __proxmox_vm_cpu_cores }} \
+        --ostype {{ __proxmox_vm_os_type }} \
+        --scsihw {{ __proxmox_scsihw_model }} \
+        --agent {{ __proxmox_vm_agent }} \
+        --net0 {{ proxmox_vm_network }} \
+        --serial0 {{ __proxmox_vm_serial }} \
+        --ide2 {{ __proxmox_vm_ci_drive }} \
+        --cicustom user={{ proxmox_name_storage }}:snippets/{{ item.cloudinit_config }} >/dev/null
+      echo "$vmid"
+    executable: /bin/bash
   loop: "{{ __proxmox_cloudinit_images }}"
   loop_control:
     label: "{{ item.name }}"
   register: __proxmox_created_vms
+  changed_when: true
 
-- name: Import disk
-  ansible.builtin.shell:
-    cmd: >
-      qm importdisk {{ item.vmid }}
-      {{ __proxmox_downloads_dir }}/{{ item.item.image_name }}
-      {{ proxmox_name_storage }}
-      --format {{ __proxmox_disk_format }}
-  args:
-    executable: /bin/bash
-  register: __proxmox_import_disk
-  changed_when: __proxmox_import_disk.rc == 0
+- name: Import and attach disk
+  ansible.builtin.command:
+    cmd: >-
+      qm disk import {{ item.stdout | trim }}
+      {{ (__proxmox_downloads_dir ~ '/' ~ item.item.image_name) | quote }}
+      {{ proxmox_name_storage | quote }}
+      --target-disk {{ __proxmox_disk_slot | quote }}
+      {% if __proxmox_disk_format | default('') %}--format {{ __proxmox_disk_format | quote }}{% endif %}
   loop: "{{ __proxmox_created_vms.results }}"
+  loop_control:
+    label: "{{ item.item.name }} ({{ item.stdout | trim }})"
+  changed_when: true
 
-- name: Attach the disk to the VM
-  ansible.builtin.shell:
-    cmd: qm set {{ item.vmid }} --scsi0 {{ proxmox_name_storage }}:{{ item.vmid }}/vm-{{ item.vmid }}-disk-0.{{ __proxmox_disk_format }}
-  args:
-    executable: /bin/bash
-  register: __proxmox_attach_disk
-  changed_when: __proxmox_attach_disk.rc == 0
+- name: Set boot order
+  ansible.builtin.command:
+    cmd: "qm set {{ item.stdout | trim }} --boot order={{ __proxmox_disk_slot }}"
   loop: "{{ __proxmox_created_vms.results }}"
+  loop_control:
+    label: "{{ item.item.name }} ({{ item.stdout | trim }})"
+  changed_when: true
 
 - name: Resize disk
-  ansible.builtin.shell:
-    cmd: qemu-img resize -f qcow2 {{ __proxmox_storage_data.path }}/images/{{ item.vmid }}/vm-{{ item.vmid }}-disk-0.qcow2 {{ __proxmox_disk_size }}
-  args:
-    executable: /bin/bash
-  changed_when: true
-  loop_control:
-    label: "{{ item.item.name }}"
+  ansible.builtin.command:
+    cmd: "qm disk resize {{ item.stdout | trim }} {{ __proxmox_disk_slot }} {{ proxmox_disk_size }}"
   loop: "{{ __proxmox_created_vms.results }}"
-
-- name: Update disk sizes
-  ansible.builtin.shell:
-    cmd: qm rescan
-  args:
-    executable: /bin/bash
+  loop_control:
+    label: "{{ item.item.name }} ({{ item.stdout | trim }})"
   changed_when: true
 
 - name: Convert VM to template
-  community.proxmox.proxmox_kvm:
-    api_host: "{{ proxmox_api_host }}"
-    api_user: "{{ proxmox_api_user }}"
-    api_token_id: "{{ proxmox_api_token_id }}"
-    api_token_secret: "{{ proxmox_api_token_secret }}"
-    node: "{{ proxmox_node }}"
-    vmid: "{{ item.vmid }}"
-    state: template
-  loop_control:
-    label: "{{ item.item.name }}"
+  ansible.builtin.command:
+    cmd: "qm template {{ item.stdout | trim }}"
   loop: "{{ __proxmox_created_vms.results }}"
+  loop_control:
+    label: "{{ item.item.name }} ({{ item.stdout | trim }})"
+  changed_when: true
 
-- name: Clean up images from the Proxmox storage
+- name: Clean up downloaded images
   ansible.builtin.file:
     path: "{{ __proxmox_downloads_dir }}/{{ item }}"
     state: absent
-  loop: "{{ __proxmox_created_vms.results | map(attribute='item.image_name') | list }}"
+  loop: "{{ __proxmox_cloudinit_images | map(attribute='image_name') | unique | list }}"
   tags: cleanup
